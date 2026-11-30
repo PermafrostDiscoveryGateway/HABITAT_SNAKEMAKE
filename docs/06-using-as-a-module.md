@@ -11,6 +11,7 @@ module habitat:
 use rule * from habitat as habitat_*
 
 rule all:
+    default_target: True
     input:
         rules.habitat_all.input,
 ```
