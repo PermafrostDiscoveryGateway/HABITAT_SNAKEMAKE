@@ -172,15 +172,24 @@ def job_benchmarks(snakemake_logs):
     return found
 
 
+SACCT_CHUNK = 500  # job IDs per sacct call, so a long history can't exceed the argument-length limit
+
+
 def run_sacct(job_ids):
-    try:
-        out = subprocess.run(["sacct", "-j", ",".join(job_ids), "-P", "-n", f"--format={SACCT_FIELDS}"],
-                             capture_output=True, text=True, check=True).stdout
-    except FileNotFoundError:
-        sys.exit("sacct not found: run this on a Delta login node, or pass --sacct-file.")
-    except subprocess.CalledProcessError as e:
-        sys.exit(f"sacct failed: {e.stderr.strip()}")
-    return out
+    # Every job not placed in a run is asked about on every call, so the list only grows.
+    # Asking in chunks keeps that from failing. (Longer term: ask only about the selected
+    # run's jobs, or limit sacct with -S/-E to the run's start and end.)
+    out = []
+    for i in range(0, len(job_ids), SACCT_CHUNK):
+        try:
+            out.append(subprocess.run(["sacct", "-j", ",".join(job_ids[i:i + SACCT_CHUNK]), "-P", "-n",
+                                       f"--format={SACCT_FIELDS}"],
+                                      capture_output=True, text=True, check=True).stdout)
+        except FileNotFoundError:
+            sys.exit("sacct not found: run this on a Delta login node, or pass --sacct-file.")
+        except subprocess.CalledProcessError as e:
+            sys.exit(f"sacct failed: {e.stderr.strip()}")
+    return "".join(out)
 
 
 def parse_sacct(text):
