@@ -1,8 +1,8 @@
 # Snakemake profile for NCSA Delta: each `process_scene` job (one scene) is a 1-GPU
 # Slurm job; `build_environment` and `download_model` are small CPU jobs, so
 # Slurm's accounting (sacct, scripts/benchmark_table.py) covers them too.
-# `download_imagery` and `make_test_data` still run on the login node (see
-# localrules in the Snakefile). Each rule's account, partition, memory, time
+# `download_imagery` and `make_test_data` still run on the login node (they are
+# marked `localrule: True` in rules/imagery.smk). Each rule's account, partition, memory, time
 # and threads are set below; a rule without its own entry falls back to the
 # GPU defaults, so give any new rule one. Needs snakemake >= 8 and
 # snakemake-executor-plugin-slurm:
