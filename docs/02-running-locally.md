@@ -1,10 +1,11 @@
 # Running locally
 
-Every run needs a config file passed with `--configfile`. Two are provided:
+Every run needs a config file passed with `--configfile`. These are provided:
 
 | Config | Use |
 |---|---|
 | `config/config.test.yaml` | Smoke test: synthetic scene, untrained model |
+| `config/config.demo.yaml` | Real model on a 1 km × 1 km window of Yellowknife, so every step finishes quickly on a laptop |
 | `config/config.sample.yaml` | Real model on a free Maxar Open Data scene of Yellowknife |
 | `config/config.local.yaml` | Real scenes on this machine (edit the paths first) |
 
