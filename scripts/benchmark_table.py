@@ -69,6 +69,7 @@ import argparse
 import csv
 import json
 import re
+import socket
 import subprocess
 import sys
 from collections import defaultdict
@@ -146,6 +147,27 @@ def find_jobs(slurm_logs, snakemake_logs):
             if m and log.stem.isdigit():
                 found.setdefault(m.group(3), (m.group(1), m.group(2) or "-", m.group(3), None))
     return sorted(found.values(), key=lambda j: (j[0], j[1], int(j[2])))
+
+
+JOB_BLOCK = re.compile(r"^\s+jobid: (\d+)\s*$", re.M)
+BENCHMARK = re.compile(r"^\s+benchmark: (\S+)\s*$", re.M)
+SUBMITTED_JOB = re.compile(r"Job (\d+) has been submitted with SLURM jobid (\d+)")
+
+
+def job_benchmarks(snakemake_logs):
+    """{slurm job_id: the benchmark file the run log printed for that job}. The path says
+    which benchmarks_dir and run the job wrote to."""
+    found = {}
+    for run_log in Path(snakemake_logs).glob("*.snakemake.log"):
+        text, current, bench = run_log.read_text(errors="replace"), None, {}
+        for m in re.finditer(f"{JOB_BLOCK.pattern}|{BENCHMARK.pattern}|{SUBMITTED_JOB.pattern}", text, re.M):
+            if m.group(1):
+                current = m.group(1)
+            elif m.group(2) and current:
+                bench[current] = m.group(2)
+            elif m.group(3) and m.group(3) in bench:
+                found[m.group(4)] = bench[m.group(3)]
+    return found
 
 
 def run_sacct(job_ids):
@@ -235,7 +257,7 @@ def read_runs(root):
             try:
                 run(folder.name)["info"] = json.loads(info.read_text()) if info.exists() else {}
             except ValueError:
-                run(folder.name)  # a run.json cut short is no reason to lose the benchmarks
+                run(folder.name)["info"] = {"status": "run.json unreadable"}  # a run.json cut short is no reason to lose the benchmarks
     return runs
 
 
@@ -330,13 +352,42 @@ def print_table(rows, columns):
         print("  ".join(r[c].ljust(widths[c]) for c in columns).rstrip())
 
 
+def run_status(info):
+    """run.json's status, except that a `running` run whose Snakemake process is gone is
+    `interrupted`.
+
+    onerror doesn't run when Snakemake is killed (SIGKILL, a reboot, a closed tmux
+    session), so such a run stays `running` in run.json. If the run was started on this
+    machine its pid can be checked; from another machine it can't, and it stays `running`.
+    """
+    status = info.get("status") or "no run.json"
+    if status != "running" or not info.get("pid"):
+        return status
+    if info.get("host") != socket.gethostname():
+        return "running (can't check from this host)"
+    try:
+        out = subprocess.run(["ps", "-p", str(info["pid"]), "-o", "etime=,args="],
+                             capture_output=True, text=True).stdout.split(None, 1)
+    except OSError:
+        return status
+    # the name check guards against the pid having been reused by some other process
+    if len(out) < 2 or "snakemake" not in out[1].lower():
+        return "interrupted (process gone)"
+    # and the age check against a later Snakemake (after a reboot, or another user's) that got the same pid
+    days, _, hms = out[0].rpartition("-")
+    age = int(days or 0) * 86400 + sum(int(v) * 60 ** i for i, v in enumerate(reversed(hms.split(":"))))
+    started = datetime.strptime(info["start_time"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    run_age = (datetime.now(timezone.utc) - started).total_seconds()
+    return status if age >= run_age - 60 else "interrupted (process gone)"
+
+
 def run_summary(run_id, run):
     """One line saying what a run was: when, how it ended, which config and commits."""
     info = run["info"]
     if run_id == UNVERSIONED:
         return f"{UNVERSIONED}: benchmark files and jobs from before each run had its own folder"
     started = info.get("start_time") or datetime.strptime(run_id, RUN_FORMAT).strftime("%Y-%m-%dT%H:%M:%SZ")
-    bits = [f"started {started}", info.get("status") or "no run.json"]
+    bits = [f"started {started}", run_status(info)]
     if info.get("configfiles"):
         bits.append("config " + " ".join(Path(f).name for f in info["configfiles"]))
     if info.get("habitat_commit"):
@@ -425,8 +476,15 @@ def main():
     # Which run each job belongs to: the run log that submitted it, else by when it was submitted.
     log_to_run = {r["info"]["snakemake_log"]: rid for rid, r in runs.items() if r["info"].get("snakemake_log")}
     by_run, unplaced = defaultdict(list), []
+    bench_root, bench_of = Path(bench_dir).resolve(), job_benchmarks(args.snakemake_logs)
     for job in (j for j in find_jobs(args.slurm_logs, args.snakemake_logs) if wanted(j[0])):
         run_id = log_to_run.get(job[3])
+        if job[2] in bench_of:  # the run log says where the job's benchmark went
+            try:
+                parts = Path(bench_of[job[2]]).resolve().relative_to(bench_root).parts
+            except ValueError:
+                continue  # another benchmarks_dir: a run of another config
+            run_id = parts[0] if RUN_ID.fullmatch(parts[0]) else UNVERSIONED
         (by_run[run_id] if run_id else unplaced).append(job)
     asked = [j for run_id in selected for j in by_run[run_id]] + unplaced
     acct = {}

@@ -91,14 +91,16 @@ Three sources describe how a job went, and they don't measure the same thing:
 
 Every run writes into its own folder, `<benchmarks_dir>/<run_id>/`, where `run_id` is the UTC time the run started (`20261026T153045Z`). Running the same inputs twice gives two folders, so the runs can be compared. `config/config.delta.yaml` sets `benchmarks_dir` to `/work/hdd/biyc/habitat/benchmarks/sample`; give each new config or region its own, so a region's runs stay together. Without the setting, the folder is `benchmarks/` in the checkout.
 
-`run_delta.sh` sets the id when it starts; the Slurm jobs inherit it, so every job of a run writes into the same folder. A run that has nothing to do (every output exists) and a dry run create no folder. Snakemake skips scenes whose output exists, so to measure the same scenes again, add `--forceall`: `./run_delta.sh --forceall`.
+`run_delta.sh` sets the id when it starts; the Slurm jobs inherit it, so every job of a run writes into the same folder. A run that has nothing to do (every output exists) and a dry run create no folder. Snakemake skips scenes whose output exists, so to measure the same scenes again, add `--forcerun process_scene`: `./run_delta.sh --forcerun process_scene`. (`--forceall` also rebuilds the venv and downloads the scenes again.)
 
 | File | Contents |
 |---|---|
 | `<run_id>/build_environment.tsv`, `<run_id>/download_model.tsv`, `<run_id>/make_test_data.tsv` | Snakemake's benchmark of that step |
 | `<run_id>/download_imagery/<scene>.tsv`, `<run_id>/process_scene/<scene>.tsv` | Snakemake's benchmark of that step for one scene |
-| `<run_id>/run.json` | What the run was: `start_time`, `end_time`, `status` (`running`, `success` or `failed`), `host`, `user`, the `command`, the config files and the full `config`, the `scenes`, the HABITAT commit and this repository's commit (`-dirty` if it had uncommitted changes), and the name of Snakemake's run log (which is how the table matches Slurm jobs to the run) |
+| `<run_id>/run.json` | What the run was: `start_time`, `end_time`, `status` (`running`, `success` or `failed`), `host`, `pid`, `user`, the `command`, the config files and the full `config`, the `scenes`, the HABITAT commit and this repository's commit (`-dirty` if it had uncommitted changes), and the name of Snakemake's run log (which is how the table matches Slurm jobs to the run) |
 | `<run_id>/summary.tsv` | The table, as the script last wrote it for this run |
+
+A run that was killed (Ctrl-C, a closed tmux session, a reboot) stays `running` in `run.json`, because Snakemake never gets to record how it ended. On the login node the run started on, the table checks the run's `pid` and shows `interrupted (process gone)` if that Snakemake process no longer exists. From another login node it can't check, and shows `running (can't check from this host)`.
 
 A benchmark file has Snakemake's fixed columns: `s` and `h:m:s` (wall time), `max_rss`, `max_vms`, `max_uss`, `max_pss` (memory, MB), `io_in`, `io_out` (MB read and written), `mean_load` and `cpu_time`. It has no timestamp, run or config of its own; the folder and `run.json` say which run it belongs to, and the table adds what Slurm knows (state, start time, peak memory, GPU).
 
@@ -134,6 +136,7 @@ From `benchmark_table.py` after the runs of the 22 NWT tiles (`config/tiles.nwt.
 |---|---|---|---|---|---|
 | `process_scene`, 23 scenes | 29 to 310 s | 1.7 to 9.3 GiB | 0.0 to 1.1 GiB | 0 to 84 | 26 to 225 s |
 | `build_environment` (venv already in place) | 15 s | 0.2 GiB | | | 1 s |
+| `build_environment` (venv built from scratch, job 23288417, 2026-10-28) | 299 s | 7.7 GiB | | | |
 | `download_model` | 18 s | 0.3 GiB | | | 2 s |
 | `download_imagery`, Yellowknife (login node) | 44 s (benchmark) | | | | |
 
@@ -150,7 +153,7 @@ Set in `profiles/delta/config.yaml`:
 | `threads_per_scene` (config) | 16 | Slurm `--cpus-per-task`. Tiling and post-processing run on the CPU. 16 is a quarter of a 4-GPU node. |
 | `mem_mb` | 60000 | HABITAT holds every tile's prediction in memory (~3 MB per tile) until stitching, so full scenes need tens of GB |
 | `runtime` | 10 min (process_scene) | Whole ~5 km Maxar tiles took at most about 5 minutes on an A40 (see below). Raise it for larger scenes (Delta's maximum is 48 h). |
-| `build_environment`, `download_model` | `cpu` partition, `biyc-delta-cpu`; 8000 MB / 30 min and 2000 MB / 10 min | Small CPU jobs, so they don't use GPU hours. Set from their measured runs (below), with room for a build of the venv from scratch, which hasn't been measured. |
+| `build_environment`, `download_model` | `cpu` partition, `biyc-delta-cpu`; 16000 MB / 30 min and 2000 MB / 10 min | Small CPU jobs, so they don't use GPU hours. Set from their measured runs (below). A build of the venv from scratch peaked at 7.7 GiB, too close to 8000 MB, so `build_environment` gets 16000 MB. |
 | `jobs` | 8 | Maximum scenes queued or running at once |
 
 To check how much allocation is left:

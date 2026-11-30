@@ -1,10 +1,11 @@
 # Running locally
 
-Every run needs a config file passed with `--configfile`. Two are provided:
+Every run needs a config file passed with `--configfile`. These are provided:
 
 | Config | Use |
 |---|---|
 | `config/config.test.yaml` | Smoke test: synthetic scene, untrained model |
+| `config/config.demo.yaml` | Real model on a 1 km × 1 km window of Yellowknife, so every step finishes quickly on a laptop |
 | `config/config.sample.yaml` | Real model on a free Maxar Open Data scene of Yellowknife |
 | `config/config.local.yaml` | Real scenes on this machine (edit the paths first) |
 
@@ -109,7 +110,7 @@ Snakemake skips scenes whose output already exists, so an interrupted run can ju
 
 ## Using the benchmarks
 
-Every step writes a Snakemake benchmark file into `<benchmarks_dir>/<run_id>/` (`benchmarks_dir` defaults to `benchmarks/` in the checkout; `run_id` is the UTC time the run started). Each run has its own folder, so repeating a run never overwrites the one before. Snakemake skips scenes that are already done, so to measure the same inputs again, add `--forceall` (or delete the outputs). The `s` column is the wall time in seconds. The memory, I/O and CPU-load columns are `NA` on macOS, so don't rely on them locally; on Delta, Slurm's accounting is the better source anyway ([Benchmarks and job statistics](05-running-on-delta.md#benchmarks-and-job-statistics)).
+Every step writes a Snakemake benchmark file into `<benchmarks_dir>/<run_id>/` (`benchmarks_dir` defaults to `benchmarks/` in the checkout; `run_id` is the UTC time the run started). Each run has its own folder, so repeating a run never overwrites the one before. Snakemake skips scenes that are already done, so to measure the same inputs again, add `--forcerun process_scene` (or delete the outputs). The `s` column is the wall time in seconds. The memory, I/O and CPU-load columns are `NA` on macOS, so don't rely on them locally; on Delta, Slurm's accounting is the better source anyway ([Benchmarks and job statistics](05-running-on-delta.md#benchmarks-and-job-statistics)).
 
 To see every step of the latest run in one table (it also writes `<benchmarks_dir>/<run_id>/summary.tsv`):
 
