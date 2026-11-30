@@ -54,7 +54,7 @@ Pay attention to anything that affects `scripts/habitat_runner.py`:
     grep -ho "Operational_Config\.[A-Z_]*" HABITAT/*.py | sort -u
     ```
 
-    Each one must be defined in `Operational_Config` in `scripts/habitat_runner.py`. If HABITAT starts reading a new attribute, add it there (and to the configs, if it should be settable).
+    Each one must be defined in `Operational_Config` in `scripts/habitat_runner.py`. If HABITAT starts reading a new attribute, add it there. If it should be settable, also add it to `config/config.schema.yaml` (otherwise the Snakefile rejects the new key) and to the configs. If it is fixed in HABITAT's code instead, list it under `x-workflow.fixed_in_habitat` in the schema.
 
 - **Module and entry point names.** The runner depends on `operational_config`, `final_model_config`, `Operational_Config`, `Final_Config` and `full_pipeline.py --image`. If any of these are renamed, the runner must change to match.
 
