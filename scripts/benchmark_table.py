@@ -249,9 +249,10 @@ def read_runs(root):
             continue  # this script's own output
         if not parts:
             continue
-        rows = list(csv.DictReader(path.open(), delimiter="\t"))
-        if rows and "s" in rows[0]:
-            run(run_id)["bench"][(parts[0], "/".join(parts[1:]) or "-")] = rows[0]
+        with path.open() as f:
+            first = next(csv.DictReader(f, delimiter="\t"), None)
+        if first and "s" in first:
+            run(run_id)["bench"][(parts[0], "/".join(parts[1:]) or "-")] = first
     for folder in root.iterdir():
         if folder.is_dir() and RUN_ID.fullmatch(folder.name):
             info = folder / "run.json"
