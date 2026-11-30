@@ -83,7 +83,9 @@ COLUMNS = ["run_id", "rule", "label", "job_id", "state", "partition", "start_tim
 DIGITS = {"elapsed_s": None, "host_mem_gib": 1, "gpu_mem_gib": 1, "gpu_util_pct": 0, "cpu_s": None, "disk_gib": 1,
           "bench_wall_s": None, "bench_mean_load": 0, "bench_max_rss_mib": 0}
 UNITS = {"K": 1 / 1024**2, "M": 1 / 1024, "G": 1.0, "T": 1024.0}  # to GiB
-RUN_FORMAT = "%Y%m%dT%H%M%SZ"  # a run_id; the Snakefile makes them the same way
+# A run_id. The same format is made in rules/common.smk (RUN_ID) and run_delta.sh;
+# change them together, since place_job compares run ids as strings.
+RUN_FORMAT = "%Y%m%dT%H%M%SZ"
 RUN_ID = re.compile(r"\d{8}T\d{6}Z")
 UNVERSIONED = "unversioned"  # benchmark files and jobs from before runs had their own folders
 
@@ -128,7 +130,7 @@ def parse_tres(text):
     return dict(item.split("=", 1) for item in (text or "").split(",") if "=" in item)
 
 
-LOG_PATH = re.compile(r"rule_([^/\s]+)/(?:(.+)/)?(\d+)\.log$")
+LOG_PATH = re.compile(r"(?:^|slurm_logs/)rule_([^/\s]+)/(?:(.+)/)?(\d+)\.log$")
 SUBMITTED = re.compile(r"SLURM jobid (\d+) \(log: ([^)]+)\)")
 
 
@@ -170,15 +172,24 @@ def job_benchmarks(snakemake_logs):
     return found
 
 
+SACCT_CHUNK = 500  # job IDs per sacct call, so a long history can't exceed the argument-length limit
+
+
 def run_sacct(job_ids):
-    try:
-        out = subprocess.run(["sacct", "-j", ",".join(job_ids), "-P", "-n", f"--format={SACCT_FIELDS}"],
-                             capture_output=True, text=True, check=True).stdout
-    except FileNotFoundError:
-        sys.exit("sacct not found: run this on a Delta login node, or pass --sacct-file.")
-    except subprocess.CalledProcessError as e:
-        sys.exit(f"sacct failed: {e.stderr.strip()}")
-    return out
+    # Every job not placed in a run is asked about on every call, so the list only grows.
+    # Asking in chunks keeps that from failing. (Longer term: ask only about the selected
+    # run's jobs, or limit sacct with -S/-E to the run's start and end.)
+    out = []
+    for i in range(0, len(job_ids), SACCT_CHUNK):
+        try:
+            out.append(subprocess.run(["sacct", "-j", ",".join(job_ids[i:i + SACCT_CHUNK]), "-P", "-n",
+                                       f"--format={SACCT_FIELDS}"],
+                                      capture_output=True, text=True, check=True).stdout)
+        except FileNotFoundError:
+            sys.exit("sacct not found: run this on a Delta login node, or pass --sacct-file.")
+        except subprocess.CalledProcessError as e:
+            sys.exit(f"sacct failed: {e.stderr.strip()}")
+    return "".join(out)
 
 
 def parse_sacct(text):
@@ -212,7 +223,8 @@ def config_value(config_file, key):
     for line in Path(config_file).read_text().splitlines():
         m = re.match(rf"{key}:\s*([^\s#]+)", line)
         if m:
-            return m.group(1).strip("'\"")
+            value = m.group(1).strip("'\"")
+            return None if value.lower() in ("null", "~") else value
     return None
 
 
@@ -248,9 +260,10 @@ def read_runs(root):
             continue  # this script's own output
         if not parts:
             continue
-        rows = list(csv.DictReader(path.open(), delimiter="\t"))
-        if rows and "s" in rows[0]:
-            run(run_id)["bench"][(parts[0], "/".join(parts[1:]) or "-")] = rows[0]
+        with path.open() as f:
+            first = next(csv.DictReader(f, delimiter="\t"), None)
+        if first and "s" in first:
+            run(run_id)["bench"][(parts[0], "/".join(parts[1:]) or "-")] = first
     for folder in root.iterdir():
         if folder.is_dir() and RUN_ID.fullmatch(folder.name):
             info = folder / "run.json"
@@ -305,12 +318,14 @@ def number(value):
 
 
 def run_rows(run_id, jobs, acct, bench, completed_only):
-    """The table rows of one run: its Slurm jobs, then the steps that only have a benchmark (`local`)."""
-    jobs_found, newest_done, slurm_steps = [], {}, set()
+    """The table rows of one run: its Slurm jobs, then the steps that only have a benchmark
+    (`local`, or `no_sacct` when the step ran as a Slurm job that sacct has no record of)."""
+    jobs_found, newest_done, slurm_steps, no_record = [], {}, set(), set()
     for rule, label, jid, _ in jobs:
         a = acct.get(jid)
         if a is None:
-            continue  # sacct has no record (older than its retention, or not a job of this account)
+            no_record.add((rule, label))  # sacct has no record (older than its retention, or not a job of this account)
+            continue
         slurm_steps.add((rule, label))
         if a["state"] == "COMPLETED":
             newest_done[(rule, label)] = max(newest_done.get((rule, label), 0), int(jid))
@@ -328,12 +343,15 @@ def run_rows(run_id, jobs, acct, bench, completed_only):
                     "gpu_util_pct": a["gpu_util_pct"], "cpu_s": a["cpu_s"], "disk_gib": a["disk_gib"],
                     "bench_wall_s": row.get("s"), "bench_mean_load": row.get("mean_load"),
                     "bench_max_rss_mib": row.get("max_rss")})
-    # Steps with a benchmark but no Slurm job: local rules, or a run without Slurm.
+    # Steps with a benchmark but no Slurm job in sacct: local rules, a run without Slurm,
+    # or Slurm jobs sacct has no record of (labelled no_sacct, so they don't pass for local).
     for (rule, label), row in bench.items():
         if (rule, label) not in slurm_steps:
+            local = (rule, label) not in no_record
             out.append({c: None for c in COLUMNS} | {
-                "run_id": run_id, "rule": rule, "label": label, "job_id": "-", "state": "local",
-                "partition": "local", "bench_wall_s": row.get("s"), "bench_mean_load": row.get("mean_load"),
+                "run_id": run_id, "rule": rule, "label": label, "job_id": "-",
+                "state": "local" if local else "no_sacct", "partition": "local" if local else "-",
+                "bench_wall_s": row.get("s"), "bench_mean_load": row.get("mean_load"),
                 "bench_max_rss_mib": row.get("max_rss")})
     out.sort(key=lambda r: (r["rule"], r["label"], int(r["job_id"]) if r["job_id"].isdigit() else 0))
     return out
@@ -406,7 +424,7 @@ def compare(rows_a, rows_b, id_a, id_b):
         best = {}
         for r in rows:
             key = (r["rule"], r["label"])
-            done = r["state"] in ("COMPLETED", "local")
+            done = r["state"] in ("COMPLETED", "local", "no_sacct")  # the last two have a benchmark, so they finished
             if key not in best or (done, number(r["job_id"]) or 0) >= (best[key][0], number(best[key][1]["job_id"]) or 0):
                 best[key] = (done, r)
         return {k: v[1] for k, v in best.items()}
