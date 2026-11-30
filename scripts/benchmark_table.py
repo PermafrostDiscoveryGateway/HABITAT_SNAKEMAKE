@@ -128,7 +128,7 @@ def parse_tres(text):
     return dict(item.split("=", 1) for item in (text or "").split(",") if "=" in item)
 
 
-LOG_PATH = re.compile(r"rule_([^/\s]+)/(?:(.+)/)?(\d+)\.log$")
+LOG_PATH = re.compile(r"(?:^|slurm_logs/)rule_([^/\s]+)/(?:(.+)/)?(\d+)\.log$")
 SUBMITTED = re.compile(r"SLURM jobid (\d+) \(log: ([^)]+)\)")
 
 
