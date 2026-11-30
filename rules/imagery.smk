@@ -27,7 +27,7 @@ rule make_test_data:
         os.path.join(BENCH_DIR, "make_test_data.tsv")
     params:
         python=ENV_PYTHON,
-        script=MAKE_TEST_DATA,
+        script=os.path.relpath(MAKE_TEST_DATA),
     shell:
         """
         {params.python} {params.script:q} --scene {output.scene} \
@@ -55,7 +55,7 @@ rule download_imagery:
     params:
         s=lambda wc: SAMPLES[wc.sample],
         python=ENV_PYTHON,
-        script=FETCH_MAXAR_SAMPLE,
+        script=os.path.relpath(FETCH_MAXAR_SAMPLE),
     log:
         "logs/download_imagery/{sample}.log",
     benchmark:

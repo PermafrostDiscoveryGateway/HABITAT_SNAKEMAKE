@@ -104,7 +104,7 @@ def scenes():
 # requirements change.
 rule build_environment:
     input:
-        ENV_REQUIREMENTS,
+        os.path.relpath(ENV_REQUIREMENTS),
     output:
         touch(ENV_READY),
     params:
