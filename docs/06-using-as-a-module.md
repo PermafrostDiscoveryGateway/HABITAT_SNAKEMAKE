@@ -11,6 +11,7 @@ module habitat:
 use rule * from habitat as habitat_*
 
 rule all:
+    default_target: True
     input:
         rules.habitat_all.input,
 ```
@@ -32,7 +33,7 @@ use rule process_scene from habitat as habitat_process_scene with:
 - **Pin a `tag` (or a commit), not a branch.** The path of a module's files is part of the job's parameters, so a path that changed between runs would rerun every scene. Snakemake keeps a tag's files in the same place from run to run, but not a branch's.
 - **Rule names in profiles carry the prefix.** The Slurm profile of the calling workflow sets `habitat_process_scene`, `habitat_build_environment` and so on under `set-resources` and `set-threads`; `profiles/delta/config.yaml` can be used as a template.
 - **`run.json` is not written.** Snakemake ignores `onstart`, `onsuccess` and `onerror` inside a module, so that file (and the table that reads it) comes only from a direct run. The per-rule benchmark files are still written, into `benchmarks_dir/<run_id>/`.
-- **The module's `all`** is imported as `habitat_all`, as in the example, so the calling workflow can put it into its own `all` along with its other targets.
+- **The module's `all`** is imported as `habitat_all`, as in the example, so the calling workflow can put it into its own `all` along with its other targets. Mark that `all` with `default_target: True`, since the module's `all` has it too and would otherwise be the default.
 
 ## Writing rules that stay reusable
 

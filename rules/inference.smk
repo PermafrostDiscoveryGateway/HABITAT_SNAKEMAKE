@@ -27,7 +27,7 @@ rule process_scene:
         encoder=MODEL.get("encoder", "resnet50"),
         habitat_commit=HABITAT_COMMIT,
         python=ENV_PYTHON,
-        runner=HABITAT_RUNNER,
+        runner=os.path.relpath(HABITAT_RUNNER),
         habitat_dir=HABITAT_DIR,
         scene_dir=SCENE_DIR,
         output_dir=OUTPUT_DIR,

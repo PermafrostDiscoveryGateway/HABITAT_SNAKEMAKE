@@ -130,7 +130,7 @@ def parse_tres(text):
     return dict(item.split("=", 1) for item in (text or "").split(",") if "=" in item)
 
 
-LOG_PATH = re.compile(r"rule_([^/\s]+)/(?:(.+)/)?(\d+)\.log$")
+LOG_PATH = re.compile(r"(?:^|slurm_logs/)rule_([^/\s]+)/(?:(.+)/)?(\d+)\.log$")
 SUBMITTED = re.compile(r"SLURM jobid (\d+) \(log: ([^)]+)\)")
 
 
@@ -214,7 +214,8 @@ def config_value(config_file, key):
     for line in Path(config_file).read_text().splitlines():
         m = re.match(rf"{key}:\s*([^\s#]+)", line)
         if m:
-            return m.group(1).strip("'\"")
+            value = m.group(1).strip("'\"")
+            return None if value.lower() in ("null", "~") else value
     return None
 
 
@@ -250,9 +251,10 @@ def read_runs(root):
             continue  # this script's own output
         if not parts:
             continue
-        rows = list(csv.DictReader(path.open(), delimiter="\t"))
-        if rows and "s" in rows[0]:
-            run(run_id)["bench"][(parts[0], "/".join(parts[1:]) or "-")] = rows[0]
+        with path.open() as f:
+            first = next(csv.DictReader(f, delimiter="\t"), None)
+        if first and "s" in first:
+            run(run_id)["bench"][(parts[0], "/".join(parts[1:]) or "-")] = first
     for folder in root.iterdir():
         if folder.is_dir() and RUN_ID.fullmatch(folder.name):
             info = folder / "run.json"
