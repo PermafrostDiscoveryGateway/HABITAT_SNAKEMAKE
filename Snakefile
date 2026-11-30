@@ -37,8 +37,16 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
+from snakemake.utils import validate
+
 if not config:
     raise WorkflowError("Pass a config, e.g. --configfile config/config.test.yaml")
+
+# config/config.schema.yaml lists every config key, its type and its default,
+# and is what tools read to learn the workflow's parameters and files. This
+# rejects unknown or mistyped keys and fills in the defaults, so the code below
+# reads optional keys without its own fallback values.
+validate(config, "config/config.schema.yaml")
 
 # With a cluster executor these run where snakemake runs (the Delta login
 # node, which has internet access). Every other rule is submitted as a job; the
@@ -53,19 +61,19 @@ localrules:
 wildcard_constraints:
     scene=r"[^/]+",
 
-HABITAT_DIR = config.get("habitat_dir", "HABITAT")
+HABITAT_DIR = config["habitat_dir"]
 ENV_DIR = config["environment"]["path"]
 ENV_PYTHON = os.path.join(ENV_DIR, "bin", "python")
 ENV_READY = os.path.join(ENV_DIR, ".ready")
 
 SCENE_DIR = config["scene_dir"]
-SCENE_SUFFIX = config.get("scene_suffix", ".tif")
+SCENE_SUFFIX = config["scene_suffix"]
 OUTPUT_DIR = config["output_dir"]
-FOOTPRINT = config.get("footprint")
-MODEL = config.get("model", {})
+FOOTPRINT = config["footprint"]
+MODEL = config["model"]
 # Where the benchmark files go: benchmarks/ in the checkout unless the config
 # says otherwise, so a config can keep its own.
-BENCH_ROOT = config.get("benchmarks_dir") or "benchmarks"
+BENCH_ROOT = config["benchmarks_dir"]
 
 # One folder per run, named by the UTC time the run started. Slurm jobs run
 # this Snakefile again, so they must get the run's id rather than make their
@@ -181,7 +189,7 @@ rule build_environment:
         touch(ENV_READY),
     params:
         env=ENV_DIR,
-        python=config["environment"].get("python", "3.10"),
+        python=config["environment"]["python"],
     log:
         "logs/build_environment.log",
     benchmark:
@@ -275,18 +283,18 @@ rule process_scene:
     params:
         image=lambda wc: wc.scene + SCENE_SUFFIX,
         footprint=f"--footprint {FOOTPRINT}" if FOOTPRINT else "",
-        device=config.get("device", "cuda"),
-        no_data=config.get("no_data_value", 0),
-        size=MODEL.get("size", 512),
-        overlap=MODEL.get("overlap", 0.5),
-        classes=MODEL.get("classes", 3),
-        encoder=MODEL.get("encoder", "resnet50"),
+        device=config["device"],
+        no_data=config["no_data_value"],
+        size=MODEL["size"],
+        overlap=MODEL["overlap"],
+        classes=MODEL["classes"],
+        encoder=MODEL["encoder"],
         habitat_commit=HABITAT_COMMIT,
     log:
         "logs/process_scene/{scene}.log",
     benchmark:
         os.path.join(BENCH_DIR, "process_scene", "{scene}.tsv")
-    threads: config.get("threads_per_scene", 1)
+    threads: config["threads_per_scene"]
     shell:
         """
         (echo "HABITAT commit: {params.habitat_commit}"

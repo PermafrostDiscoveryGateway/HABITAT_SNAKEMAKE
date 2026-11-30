@@ -93,6 +93,27 @@ snakemake --configfile config/config.local.yaml --cores 4
 !!! note
     Each scene's footprint is looked up in the footprint shapefile by its file name (`S_FILENAME`). A scene that is missing from the shapefile fails.
 
+## Parameters and required files
+
+`config/config.schema.yaml` defines every config key: its type, its default, whether it is required, and what it means. It is a [JSON Schema](https://json-schema.org/), and the Snakefile validates each config against it before running (`snakemake.utils.validate`). A misspelled or unknown key, a value of the wrong type, or a missing required key stops the run with a message naming the key, and keys left out get the schema's defaults.
+
+Only `environment.path`, `scene_dir`, `output_dir` and `weights` are required. The files a run reads are:
+
+| File | Config key | Requirements |
+|---|---|---|
+| Scenes | `scene_dir`, `scene_suffix`, `scenes` | GeoTIFFs with at least 4 bands (Blue, Green, Red, NIR; HABITAT uses bands 2-4), with a CRS and geotransform |
+| Model weights | `weights` (or `weights_url`) | A whole pickled torch model trained with the settings under `model` |
+| Footprints (optional) | `footprint` | Shapefile with an `S_FILENAME` attribute equal to each scene's file name |
+
+The schema is also meant for tools that launch this workflow, such as the PDG generic pipeline, so they can find out what to ask for without reading the Snakefile:
+
+- `x-role` marks keys that are files or directories (`input-file`, `input-dir`, `input-list`, `output-dir`), and `x-format` gives an input's format.
+- `x-workflow` describes the workflow as a whole: the command to run it, each scene's input and output paths, the resources a scene's job needs, and HABITAT settings that are fixed in its code and so cannot be configured (`fixed_in_habitat`).
+
+JSON Schema validators ignore these `x-` keys.
+
+When adding a config key, add it to the schema too, or the run will reject it.
+
 ## Outputs
 
 | Path | Contents |

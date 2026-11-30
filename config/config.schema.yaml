@@ -1,0 +1,220 @@
+# Parameters and files needed to run this workflow, as a JSON Schema.
+#
+# The Snakefile validates every config against this file (snakemake's
+# validate()), which also fills in the defaults below, so this is the one
+# place a config key is defined. Tools that launch the workflow can read it
+# to learn what to ask for:
+#
+#   - each parameter's type, default and description are standard JSON Schema;
+#   - x-role says whether a parameter is a file or directory to read
+#     (input-file, input-dir), one to write (output-dir), or a plain setting
+#     (left out);
+#   - x-format names the file format of an input;
+#   - x-workflow (at the end) describes the workflow as a whole: how to run it,
+#     what each scene produces, the resources a job needs, and HABITAT
+#     behaviour that is fixed in its code and cannot be configured.
+#
+# The x- keys are ignored by JSON Schema validators.
+
+$schema: "http://json-schema.org/draft-07/schema#"
+title: HABITAT_SNAKEMAKE config
+description: >
+  Runs HABITAT (https://github.com/PermafrostDiscoveryGateway/HABITAT) Arctic
+  built-infrastructure mapping on Maxar scenes, one job per scene, and writes
+  one polygon shapefile per scene.
+type: object
+additionalProperties: false
+required: [environment, scene_dir, output_dir, weights]
+
+properties:
+
+  # --- Input files --------------------------------------------------------
+
+  scene_dir:
+    type: string
+    x-role: input-dir
+    description: >
+      Directory holding the input scenes, named <scene><scene_suffix>.
+      Scenes listed under maxar_open_samples are downloaded into it.
+
+  scene_suffix:
+    type: string
+    default: .tif
+    description: File name suffix of the scenes in scene_dir.
+
+  scenes:
+    type: array
+    items: {type: string}
+    x-role: input-list
+    description: >
+      Scenes to run, as file names or stems inside scene_dir. Leave out to run
+      every <scene><scene_suffix> file in scene_dir.
+
+  footprint:
+    type: [string, "null"]
+    default: null
+    x-role: input-file
+    x-format: shapefile
+    description: >
+      Optional footprint shapefile. Each scene is clipped to the polygon whose
+      S_FILENAME attribute equals the scene's file name, extension included; a
+      scene missing from the shapefile fails. Any CRS (reprojected to the
+      scene's). null skips clipping, and no_data_value marks the NoData pixels.
+
+  weights:
+    type: string
+    x-role: input-file
+    x-format: torch-pickle
+    description: >
+      Trained model: a whole pickled torch model (not a state_dict), as
+      HABITAT's model_train.py saves it. Its training settings must match
+      `model`. Downloaded from weights_url if missing.
+
+  weights_url:
+    type: string
+    format: uri
+    description: URL the weights are downloaded from when the weights file is missing.
+
+  maxar_open_samples:
+    type: object
+    description: >
+      Scenes to build from Maxar Open Data instead of reading from scene_dir,
+      keyed by scene name (also list the name under `scenes`). Each is a window
+      of an ARD tile, pansharpened to a 4-band GeoTIFF.
+    additionalProperties:
+      type: object
+      additionalProperties: false
+      required: [ms_url, pan_url, lon, lat, size_m]
+      properties:
+        ms_url: {type: string, format: uri, description: Multispectral ARD GeoTIFF.}
+        pan_url: {type: string, format: uri, description: Panchromatic ARD GeoTIFF.}
+        lon: {type: number, minimum: -180, maximum: 180, description: Window centre longitude.}
+        lat: {type: number, minimum: -90, maximum: 90, description: Window centre latitude.}
+        size_m: {type: number, exclusiveMinimum: 0, description: Window width and height in metres.}
+
+  # --- Outputs ------------------------------------------------------------
+
+  output_dir:
+    type: string
+    x-role: output-dir
+    description: Where <scene>_final.shp is written for each scene.
+
+  benchmarks_dir:
+    type: string
+    default: benchmarks
+    x-role: output-dir
+    description: >
+      Where each run's benchmark files go, in <benchmarks_dir>/<run_id>/.
+
+  run_id:
+    type: string
+    pattern: "^[0-9]{8}T[0-9]{6}Z$"
+    description: >
+      Name of this run's benchmark folder, a UTC time like 20261026T153045Z.
+      Defaults to the time the run starts; normally left unset.
+
+  # --- Model --------------------------------------------------------------
+
+  no_data_value:
+    type: number
+    default: 0
+    description: >
+      Scene NoData value, used only when footprint is null (with a footprint,
+      the scene's own NoData value is used). Tiles that are all NoData are
+      skipped.
+
+  model:
+    type: object
+    default: {}
+    additionalProperties: false
+    description: Must match how the weights were trained.
+    properties:
+      size:
+        type: integer
+        default: 512
+        minimum: 1
+        description: Tile size in pixels.
+      overlap:
+        type: number
+        default: 0.5
+        minimum: 0
+        exclusiveMaximum: 1
+        description: Fraction of each tile that overlaps the next.
+      classes:
+        type: integer
+        default: 3
+        minimum: 1
+        description: Number of output classes, background included.
+      encoder:
+        type: string
+        default: resnet50
+        description: segmentation_models_pytorch encoder name; sets the input normalization.
+
+  # --- Execution ----------------------------------------------------------
+
+  device:
+    type: string
+    enum: [cuda, cpu, mps]
+    default: cuda
+    description: Where inference runs; mps is the Apple silicon GPU.
+
+  threads_per_scene:
+    type: integer
+    default: 1
+    minimum: 1
+    description: CPU threads for each scene's job (Slurm --cpus-per-task on Delta).
+
+  habitat_dir:
+    type: string
+    default: HABITAT
+    description: HABITAT checkout (the git submodule).
+
+  environment:
+    type: object
+    additionalProperties: false
+    required: [path]
+    description: Python environment that every step runs in, built with uv on the first run.
+    properties:
+      path:
+        type: string
+        description: Where the virtual environment is created.
+      python:
+        type: string
+        default: "3.10"
+        description: Python version for the environment.
+
+x-workflow:
+  name: habitat
+  engine: snakemake>=8
+  run: snakemake --configfile <config.yaml> --cores <n>
+  run_cluster: snakemake --configfile <config.yaml> --profile profiles/delta
+  per_scene:
+    inputs:
+      scene:
+        path: "{scene_dir}/{scene}{scene_suffix}"
+        format: geotiff
+        requirements:
+          - "At least 4 bands in band order Blue, Green, Red, NIR; bands 2-4
+            (Green, Red, NIR) are used."
+          - "Georeferenced (CRS and geotransform), which the output inherits."
+    outputs:
+      polygons:
+        path: "{output_dir}/{scene}_final.shp"
+        format: shapefile
+        sidecars: [.dbf, .shx, .prj, .cpg]
+        description: >
+          Infrastructure polygons in the scene's CRS, with an integer `class`
+          attribute (2 = roads; 0 = background is not polygonized).
+      log:
+        path: "logs/process_scene/{scene}.log"
+    resources:
+      gpus: 1
+      cpus: "{threads_per_scene}"
+  fixed_in_habitat:
+    - "Input channels: 3 (Green, Red, NIR), min-max normalized and histogram
+      equalized per tile."
+    - "Encoder weights for input normalization: imagenet."
+    - "Roads (class 2) are dilated with a disk of radius 5 pixels."
+    - "Footprint attribute name: S_FILENAME."
+    - "Intermediate rasters (clipped, stitched, morph, georef) are deleted
+      after each scene."

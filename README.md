@@ -26,7 +26,7 @@ For your own scenes, edit `config/config.local.yaml`, then run:
 snakemake --configfile config/config.local.yaml --cores 4
 ```
 
-See [Running locally](docs/02-running-locally.md) for configuration and outputs.
+See [Running locally](docs/02-running-locally.md) for configuration and outputs. Every config key, and the files a run needs, are defined in [`config/config.schema.yaml`](config/config.schema.yaml); the workflow checks each config against it.
 
 ## On NCSA Delta
 
@@ -54,7 +54,7 @@ git push
 ```
 
 When reviewing the changes, check for anything `scripts/habitat_runner.py` depends on:
-- new or renamed `Operational_Config` attributes;
+- new or renamed `Operational_Config` attributes, which also go in `config/config.schema.yaml` if they should be settable;
 - renamed modules;
 - a different output file name;
 - new dependencies, which go in `envs/requirements.txt`.
