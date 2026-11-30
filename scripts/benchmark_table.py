@@ -83,7 +83,9 @@ COLUMNS = ["run_id", "rule", "label", "job_id", "state", "partition", "start_tim
 DIGITS = {"elapsed_s": None, "host_mem_gib": 1, "gpu_mem_gib": 1, "gpu_util_pct": 0, "cpu_s": None, "disk_gib": 1,
           "bench_wall_s": None, "bench_mean_load": 0, "bench_max_rss_mib": 0}
 UNITS = {"K": 1 / 1024**2, "M": 1 / 1024, "G": 1.0, "T": 1024.0}  # to GiB
-RUN_FORMAT = "%Y%m%dT%H%M%SZ"  # a run_id; the Snakefile makes them the same way
+# A run_id. The same format is made in rules/common.smk (RUN_ID) and run_delta.sh;
+# change them together, since place_job compares run ids as strings.
+RUN_FORMAT = "%Y%m%dT%H%M%SZ"
 RUN_ID = re.compile(r"\d{8}T\d{6}Z")
 UNVERSIONED = "unversioned"  # benchmark files and jobs from before runs had their own folders
 

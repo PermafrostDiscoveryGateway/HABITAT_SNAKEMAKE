@@ -57,8 +57,10 @@ read -ra CONFIGS <<< "$CONFIG"
 CMD=(snakemake --configfile "${CONFIGS[@]}" --profile profiles/delta "$@")
 
 DRY_RUN=false
+USER_CONFIG=false
 for arg in "$@"; do
     [[ "$arg" == "-n" || "$arg" == "--dry-run" || "$arg" == "--dryrun" ]] && DRY_RUN=true
+    [[ "$arg" == "--config" || "$arg" == "-C" ]] && USER_CONFIG=true
 done
 
 # Already in tmux, or just a dry run: run here. Only a real run moves HABITAT
@@ -67,9 +69,23 @@ if [[ -n "${TMUX:-}" || "$DRY_RUN" == true ]]; then
     if [[ "$DRY_RUN" == false && "$UPDATE_HABITAT" == true ]]; then
         scripts/update_habitat.sh
     fi
-    # The run's id (its benchmark folder is benchmarks_dir/<run_id>); the Slurm jobs
-    # inherit it, so they write into the same folder.
+    # The run's id (its benchmark folder is benchmarks_dir/<run_id>). Every Slurm job
+    # must get the same one, so they write into the same folder. It goes to them as
+    # --config run_id=..., which Snakemake passes on to every job; the environment
+    # variable is only a fallback, since sbatch may not pass the environment through
+    # (SBATCH_EXPORT=NONE, a site default). It is made here rather than before the
+    # tmux launch, so that a tmux server started by this script never keeps an old one.
+    # The id's format is also in rules/common.smk (RUN_ID) and
+    # scripts/benchmark_table.py (RUN_FORMAT, RUN_ID); change them together.
     export HABITAT_RUN_ID="${HABITAT_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)}"
+    # Added at the end, as a --config before them would swallow target names.
+    # A --config of the caller's own would replace this one (the last --config
+    # wins), so then the id travels only in the environment variable.
+    if [[ "$USER_CONFIG" == false ]]; then
+        CMD+=(--config "run_id=$HABITAT_RUN_ID")
+    else
+        echo "Note: --config given, so run $HABITAT_RUN_ID reaches the Slurm jobs only through HABITAT_RUN_ID."
+    fi
     echo "Running in $REPO_ROOT on $(hostname), run $HABITAT_RUN_ID:"
     echo "  ${CMD[*]}"
     exec "${CMD[@]}"

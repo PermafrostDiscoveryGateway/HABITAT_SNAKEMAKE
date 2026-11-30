@@ -53,8 +53,9 @@ BENCH_ROOT = config.get("benchmarks_dir") or "benchmarks"
 # this Snakefile again, so they must get the run's id rather than make their
 # own: it is exported here for the jobs sbatch starts, and run_delta.sh sets it
 # up front. `--config run_id=...` overrides it (the table script takes the
-# YYYYMMDDTHHMMSSZ form).
-RUN_ID = (config.get("run_id") or os.environ.get("HABITAT_RUN_ID")
+# YYYYMMDDTHHMMSSZ form). The format is also in run_delta.sh and
+# scripts/benchmark_table.py (RUN_FORMAT, RUN_ID); change them together.
+RUN_ID =(config.get("run_id") or os.environ.get("HABITAT_RUN_ID")
           or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
 if not re.fullmatch(r"\d{8}T\d{6}Z", str(RUN_ID)):
     raise WorkflowError(f"run_id must look like 20261026T153045Z (UTC), not {RUN_ID!r}")
