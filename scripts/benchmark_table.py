@@ -212,7 +212,8 @@ def config_value(config_file, key):
     for line in Path(config_file).read_text().splitlines():
         m = re.match(rf"{key}:\s*([^\s#]+)", line)
         if m:
-            return m.group(1).strip("'\"")
+            value = m.group(1).strip("'\"")
+            return None if value.lower() in ("null", "~") else value
     return None
 
 
