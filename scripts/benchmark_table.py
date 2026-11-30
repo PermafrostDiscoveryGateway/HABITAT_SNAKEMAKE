@@ -309,12 +309,14 @@ def number(value):
 
 
 def run_rows(run_id, jobs, acct, bench, completed_only):
-    """The table rows of one run: its Slurm jobs, then the steps that only have a benchmark (`local`)."""
-    jobs_found, newest_done, slurm_steps = [], {}, set()
+    """The table rows of one run: its Slurm jobs, then the steps that only have a benchmark
+    (`local`, or `no_sacct` when the step ran as a Slurm job that sacct has no record of)."""
+    jobs_found, newest_done, slurm_steps, no_record = [], {}, set(), set()
     for rule, label, jid, _ in jobs:
         a = acct.get(jid)
         if a is None:
-            continue  # sacct has no record (older than its retention, or not a job of this account)
+            no_record.add((rule, label))  # sacct has no record (older than its retention, or not a job of this account)
+            continue
         slurm_steps.add((rule, label))
         if a["state"] == "COMPLETED":
             newest_done[(rule, label)] = max(newest_done.get((rule, label), 0), int(jid))
@@ -332,12 +334,15 @@ def run_rows(run_id, jobs, acct, bench, completed_only):
                     "gpu_util_pct": a["gpu_util_pct"], "cpu_s": a["cpu_s"], "disk_gib": a["disk_gib"],
                     "bench_wall_s": row.get("s"), "bench_mean_load": row.get("mean_load"),
                     "bench_max_rss_mib": row.get("max_rss")})
-    # Steps with a benchmark but no Slurm job: local rules, or a run without Slurm.
+    # Steps with a benchmark but no Slurm job in sacct: local rules, a run without Slurm,
+    # or Slurm jobs sacct has no record of (labelled no_sacct, so they don't pass for local).
     for (rule, label), row in bench.items():
         if (rule, label) not in slurm_steps:
+            local = (rule, label) not in no_record
             out.append({c: None for c in COLUMNS} | {
-                "run_id": run_id, "rule": rule, "label": label, "job_id": "-", "state": "local",
-                "partition": "local", "bench_wall_s": row.get("s"), "bench_mean_load": row.get("mean_load"),
+                "run_id": run_id, "rule": rule, "label": label, "job_id": "-",
+                "state": "local" if local else "no_sacct", "partition": "local" if local else "-",
+                "bench_wall_s": row.get("s"), "bench_mean_load": row.get("mean_load"),
                 "bench_max_rss_mib": row.get("max_rss")})
     out.sort(key=lambda r: (r["rule"], r["label"], int(r["job_id"]) if r["job_id"].isdigit() else 0))
     return out
@@ -410,7 +415,7 @@ def compare(rows_a, rows_b, id_a, id_b):
         best = {}
         for r in rows:
             key = (r["rule"], r["label"])
-            done = r["state"] in ("COMPLETED", "local")
+            done = r["state"] in ("COMPLETED", "local", "no_sacct")  # the last two have a benchmark, so they finished
             if key not in best or (done, number(r["job_id"]) or 0) >= (best[key][0], number(best[key][1]["job_id"]) or 0):
                 best[key] = (done, r)
         return {k: v[1] for k, v in best.items()}
