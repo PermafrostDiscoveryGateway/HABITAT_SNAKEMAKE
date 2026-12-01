@@ -182,7 +182,7 @@ Then:
 
 Snakemake skips finished scenes, and `keep-going` means one failed scene doesn't stop the others. If a run is interrupted, start it again.
 
-To run only the newest Maxar Open Data events instead, make an overlay and pass it after the main config (see "Running only the most recent events" in [Running locally](02-running-locally.md)):
+To run only the newest Maxar Open Data events instead, `./choose_events.sh` asks which events, writes their config and starts the run. Or make an overlay yourself and pass it after the main config (see "Running only the most recent events" in [Running locally](02-running-locally.md)):
 
 ```bash
 .venv-habitat/bin/python scripts/list_maxar_open_tiles.py --recent 3 --limit 2 --out config/tiles.recent.yaml

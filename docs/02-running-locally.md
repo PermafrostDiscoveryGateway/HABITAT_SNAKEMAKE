@@ -81,6 +81,21 @@ Both print a JSON list, `[]` when nothing matches:
 
 `bbox` is `[west, south, east, north]` in degrees, and `start`/`end` are the dates of the event's earliest and latest imagery (UTC). `arctic` takes `--min-lat` (default 60; the Arctic Circle, 66.56, currently matches no event) and `-n`. An event counts as Arctic if any part of it reaches that latitude, so it may also cover tiles further south. `name` is what `scripts/list_maxar_open_tiles.py --event` takes to turn an event into a config overlay of its tiles. From Python, `get_recent_events(n)` and `get_arctic_events(n, min_lat)` return the same list.
 
+### Choosing events interactively
+
+```bash
+./choose_events.sh
+```
+
+This asks step by step:
+
+1. Recent events anywhere, or Arctic ones, and how many to list. It shows them numbered, with their imagery dates and latitude range.
+2. Which to run, by number (`2`, `1 3` or `1-2`).
+3. At most how many tiles per event (Enter for all; a small number for a test).
+4. The main config to run with (`config.delta.yaml` is the default on Delta, `config.sample.yaml` elsewhere) and a name for the run. The name sets this run's `scene_dir`, `output_dir` and `benchmarks_dir`, next to the main config's (e.g. `results/<name>`); Enter accepts each, or type another path.
+
+It then lists the tiles, writes `config/tiles.<name>.yaml`, prints the command to run it again later, and offers a dry run, a real run (`./run_delta.sh` with `config.delta.yaml`, which starts tmux; `snakemake --cores N` otherwise) or quit. It needs the HABITAT venv, which `choose_events.sh` finds from the configs' `environment.path` (or set `HABITAT_PYTHON`). The steps below do the same without prompts.
+
 ### Running only the most recent events
 
 `scripts/list_maxar_open_tiles.py` turns events into a config overlay: one scene per tile, under `scenes` and `maxar_open_samples`. Since the overlay sets `scenes`, a run with it downloads and processes only those tiles, and leaves alone whatever else is in `scene_dir`. Name the events, or take the newest ones:
