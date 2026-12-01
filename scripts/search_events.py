@@ -6,7 +6,9 @@ catalog (events/catalog.json) links to one collection per event, and each
 collection gives the event's bounding box and the date range of its imagery.
 This reads only those collections, not the tiles, so it takes a second or two.
 
-An event's name is what list_maxar_open_tiles.py takes as --event:
+It prints a JSON list of events, [] when none match. Each has name, title,
+bbox ([west, south, east, north] in degrees), and start and end (the dates of
+its earliest and latest imagery, ISO 8601 in UTC). An event's name is what list_maxar_open_tiles.py takes as --event:
     python scripts/search_events.py recent -n 5
     python scripts/search_events.py arctic
     python scripts/list_maxar_open_tiles.py --event <name> --out config/tiles.<name>.yaml
@@ -42,6 +44,11 @@ def _parse_date(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
 
 
+def _iso(s):
+    d = _parse_date(s)
+    return d.isoformat() if d else None
+
+
 def _event(url, collection):
     bboxes = collection["extent"]["spatial"]["bbox"]
     start, end = collection["extent"]["temporal"]["interval"][0]
@@ -51,8 +58,9 @@ def _event(url, collection):
         # [west, south, east, north] covering every bbox the collection lists.
         "bbox": [min(b[0] for b in bboxes), min(b[1] for b in bboxes),
                  max(b[2] for b in bboxes), max(b[3] for b in bboxes)],
-        "start": _parse_date(start),
-        "end": _parse_date(end),
+        # ISO 8601 in UTC, so the events serialise to JSON as they are.
+        "start": _iso(start),
+        "end": _iso(end),
     }
 
 
@@ -65,7 +73,8 @@ def get_events():
     with ThreadPoolExecutor(16) as pool:
         events = list(pool.map(lambda u: _event(u, _get_json(u)), urls))
     oldest = datetime.min.replace(tzinfo=timezone.utc)
-    return sorted(events, reverse=True, key=lambda e: e["end"] or e["start"] or oldest)
+    return sorted(events, reverse=True,
+                  key=lambda e: _parse_date(e["end"] or e["start"]) or oldest)
 
 
 def get_recent_events(n=10):
@@ -93,8 +102,6 @@ def parse_args():
     arctic.add_argument("-n", type=int, help="at most this many (default all)")
     arctic.add_argument("--min-lat", type=float, default=ARCTIC_MIN_LAT,
                         help="latitude an event must reach (default %(default)s)")
-    for s in (recent, arctic):
-        s.add_argument("--json", action="store_true", help="print JSON instead of a table")
     return p.parse_args()
 
 
@@ -104,20 +111,9 @@ def main():
         events = get_recent_events(args.n)
     else:
         events = get_arctic_events(args.n, args.min_lat)
-    if args.json:
-        json.dump(events, sys.stdout, indent=2, default=lambda d: d.isoformat())
-        print()
-        return
-    if not events:
-        print("No events found", file=sys.stderr)
-        return
-    print("%-45s %-10s %-10s  %s" % ("name (--event)", "from", "to", "bbox W S E N"))
-    for e in events:
-        print("%-45s %-10s %-10s  %s" % (
-            e["name"],
-            e["start"].date() if e["start"] else "?",
-            e["end"].date() if e["end"] else "?",
-            " ".join("%.2f" % x for x in e["bbox"])))
+    # A JSON list of events, [] when none match.
+    json.dump(events, sys.stdout, indent=2)
+    print()
 
 
 if __name__ == "__main__":

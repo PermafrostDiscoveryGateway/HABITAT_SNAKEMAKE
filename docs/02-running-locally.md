@@ -65,7 +65,21 @@ Maxar Open Data is organised by event (a wildfire, a flood, ...). `scripts/searc
 .venv-habitat/bin/python scripts/search_events.py arctic        # events reaching 60°N or further north
 ```
 
-`arctic` takes `--min-lat` (default 60; the Arctic Circle, 66.56, currently matches no event) and `-n`; both take `--json`. An event counts as Arctic if any part of it reaches that latitude, so it may also cover tiles further south. The `name` column is what `scripts/list_maxar_open_tiles.py --event` takes to turn an event into a config overlay of its tiles. From Python, `get_recent_events(n)` and `get_arctic_events(n, min_lat)` return the same events as dicts.
+Both print a JSON list, `[]` when nothing matches:
+
+```json
+[
+  {
+    "name": "NWT-Canada-Aug-23",
+    "title": "Northwest Territories Fires",
+    "bbox": [-119.715, 49.782, -114.247, 62.542],
+    "start": "2023-08-08T19:00:54+00:00",
+    "end": "2023-08-21T19:06:38+00:00"
+  }
+]
+```
+
+`bbox` is `[west, south, east, north]` in degrees, and `start`/`end` are the dates of the event's earliest and latest imagery (UTC). `arctic` takes `--min-lat` (default 60; the Arctic Circle, 66.56, currently matches no event) and `-n`. An event counts as Arctic if any part of it reaches that latitude, so it may also cover tiles further south. `name` is what `scripts/list_maxar_open_tiles.py --event` takes to turn an event into a config overlay of its tiles. From Python, `get_recent_events(n)` and `get_arctic_events(n, min_lat)` return the same list.
 
 ## Real scenes
 
