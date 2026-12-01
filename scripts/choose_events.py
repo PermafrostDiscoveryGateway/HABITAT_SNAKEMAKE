@@ -83,7 +83,7 @@ def pick_events():
     events = get_recent_events(n) if kind.startswith("recent") else get_arctic_events(n)
     if not events:
         raise SystemExit("No events found.")
-    print("\n  #  %-42s %-23s %s" % ("event", "imagery", "lat"))
+    print("\n  #  %-42s %-24s  %s" % ("event", "imagery", "lat"))
     for i, e in enumerate(events, 1):
         print("%3d  %-42s %s to %s  %.1f to %.1f" % (
             i, e["name"], (e["start"] or "?")[:10], (e["end"] or "?")[:10],
@@ -94,12 +94,19 @@ def pick_events():
 
 
 def default_dirs(base, name):
-    """The main config's folders, with this run's name in place of the last part."""
+    """The main config's folders, with this run's name in place of the last part.
+
+    Scenes go to <data>/<name>/scenes: data/scenes and data/sample/scenes both
+    give data/<name>/scenes.
+    """
     def sibling(path):
         return os.path.join(os.path.dirname(path.rstrip("/")), name)
-    scene_dir = base["scene_dir"]
-    if os.path.basename(scene_dir.rstrip("/")) == "scenes":
-        scene_dir = os.path.join(sibling(os.path.dirname(scene_dir.rstrip("/"))), "scenes")
+    scene_dir = base["scene_dir"].rstrip("/")
+    if os.path.basename(scene_dir) == "scenes":
+        root = os.path.dirname(scene_dir)                   # data, or data/sample
+        if os.path.basename(root) != "data" and os.path.dirname(root):
+            root = os.path.dirname(root)                    # data/sample -> data
+        scene_dir = os.path.join(root, name, "scenes")
     else:
         scene_dir = sibling(scene_dir)
     bench = base.get("benchmarks_dir")
@@ -166,7 +173,9 @@ def main():
             sys.stdout.flush()
             # Hand the terminal over (run_delta.sh attaches to tmux).
             os.execvpe(cmd[0], cmd, env)
-        subprocess.run(cmd + ["-n"], env=env)
+        if subprocess.run(cmd + ["-n"], env=env).returncode != 0:
+            print("\nThe dry run failed (see the error above); a real run would fail the same way."
+                  "\nYou can edit %s and dry run again." % out)
         print()
 
 
