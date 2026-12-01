@@ -56,6 +56,17 @@ The scene is close to, but not the same as, the PGC pansharpened scenes HABITAT 
 
 To add another sample, add an entry under `maxar_open_samples` in the config, giving the `ms_url` and `pan_url` of an ARD tile and a `lon`/`lat` inside it, and list its name under `scenes`. Event catalogs are at `https://maxar-opendata.s3.amazonaws.com/events/catalog.json`.
 
+### Finding events
+
+Maxar Open Data is organised by event (a wildfire, a flood, ...). `scripts/search_events.py` lists them from the catalog, newest first by the date of their latest imagery:
+
+```bash
+.venv-habitat/bin/python scripts/search_events.py recent -n 5   # the 5 most recent events anywhere
+.venv-habitat/bin/python scripts/search_events.py arctic        # events reaching 60°N or further north
+```
+
+`arctic` takes `--min-lat` (default 60; the Arctic Circle, 66.56, currently matches no event) and `-n`; both take `--json`. An event counts as Arctic if any part of it reaches that latitude, so it may also cover tiles further south. The `name` column is what `scripts/list_maxar_open_tiles.py --event` takes to turn an event into a config overlay of its tiles. From Python, `get_recent_events(n)` and `get_arctic_events(n, min_lat)` return the same events as dicts.
+
 ## Real scenes
 
 Edit `config/config.local.yaml`:
