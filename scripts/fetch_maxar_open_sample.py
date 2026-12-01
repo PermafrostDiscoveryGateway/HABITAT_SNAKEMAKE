@@ -26,9 +26,11 @@ from rasterio.transform import from_origin
 from rasterio.warp import transform as warp_transform
 from rasterio.windows import from_bounds
 
-# 1-based band numbers of Blue, Green, Red, NIR1 in a WorldView-2/3 8-band
-# image (Coastal, Blue, Green, Yellow, Red, Red Edge, NIR1, NIR2).
-WV_8BAND_BGRN = [2, 3, 5, 7]
+# 1-based band numbers of Blue, Green, Red, NIR(1), by the multispectral
+# image's band count: WorldView-2/3 have 8 bands (Coastal, Blue, Green, Yellow,
+# Red, Red Edge, NIR1, NIR2); GeoEye-1 and QuickBird have 4 (Blue, Green, Red,
+# NIR). Events mix satellites (Iceland-Volcano_Eruption-Dec-2023 is GeoEye-1).
+BGRN_BANDS = {8: [2, 3, 5, 7], 4: [1, 2, 3, 4]}
 
 
 def parse_args():
@@ -65,8 +67,12 @@ def main():
         # Both read straight to the output grid; only the needed bytes are fetched.
         pan = pan_src.read(1, window=from_bounds(*bounds, pan_src.transform),
                            out_shape=(n, n), resampling=Resampling.average).astype("float32")
-        ms = ms_src.read(WV_8BAND_BGRN, window=from_bounds(*bounds, ms_src.transform),
-                         out_shape=(len(WV_8BAND_BGRN), n, n),
+        if ms_src.count not in BGRN_BANDS:
+            raise SystemExit("%s has %d bands; expected 8 (WorldView) or 4 (GeoEye)"
+                             % (ms_src.name, ms_src.count))
+        bgrn = BGRN_BANDS[ms_src.count]
+        ms = ms_src.read(bgrn, window=from_bounds(*bounds, ms_src.transform),
+                         out_shape=(len(bgrn), n, n),
                          resampling=Resampling.bilinear).astype("float32")
 
     valid = (pan > 0) & np.all(ms > 0, axis=0)

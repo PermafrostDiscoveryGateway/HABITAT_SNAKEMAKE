@@ -1,4 +1,4 @@
-"""Write a config overlay that runs every tile of a Maxar Open Data event.
+"""Write a config overlay that runs every tile of one or more Maxar Open Data events.
 
 Maxar's Open Data Program (https://www.maxar.com/open-data, CC BY-NC 4.0)
 publishes each event as Analysis-Ready Data: a grid of ~5 km square tiles,
@@ -16,6 +16,12 @@ Use it as a second config file after your usual one; its keys replace
         --out config/tiles.nwt.yaml
     snakemake --configfile config/config.delta.yaml config/tiles.nwt.yaml ...
 
+Since the overlay sets `scenes`, a run with it processes only these tiles, not
+everything already in scene_dir. Instead of naming events, take the newest ones
+from the catalog (scripts/search_events.py):
+    python scripts/list_maxar_open_tiles.py --recent 3 --out config/tiles.recent.yaml
+    python scripts/list_maxar_open_tiles.py --arctic 2 --out config/tiles.arctic.yaml
+
 Needs pyproj and PyYAML (both in the HABITAT environment).
 """
 
@@ -32,6 +38,8 @@ from functools import lru_cache
 import yaml
 from pyproj import Transformer
 
+from search_events import ARCTIC_MIN_LAT, get_arctic_events, get_recent_events
+
 BUCKET = "https://maxar-opendata.s3.amazonaws.com"
 S3_NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
 # events/<event>/ard/<utm zone>/<quadkey>/<yyyy-mm-dd>/<catalog id>.json
@@ -40,8 +48,15 @@ ITEM_KEY = re.compile(r"/ard/\d+/\d+/\d{4}-\d{2}-\d{2}/[0-9A-Fa-f]+\.json$")
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--event", required=True,
-                   help="event folder in the bucket, e.g. NWT-Canada-Aug-23")
+    which = p.add_mutually_exclusive_group(required=True)
+    which.add_argument("--event", nargs="+",
+                       help="event folder(s) in the bucket, e.g. NWT-Canada-Aug-23")
+    which.add_argument("--recent", type=int, metavar="N",
+                       help="the N events with the most recent imagery")
+    which.add_argument("--arctic", type=int, metavar="N",
+                       help="the N most recent events reaching --min-lat")
+    p.add_argument("--min-lat", type=float, default=ARCTIC_MIN_LAT,
+                   help="latitude for --arctic (default %(default)s)")
     p.add_argument("--out", required=True, help="YAML file to write")
     p.add_argument("--bbox", type=float, nargs=4, metavar=("W", "S", "E", "N"),
                    help="only tiles whose centre is in this lon/lat box")
@@ -50,7 +65,7 @@ def parse_args():
     p.add_argument("--min-data", type=float, default=80,
                    help="skip acquisitions covering less than this percent of the tile "
                         "(default 80; the fetch step needs at least 50)")
-    p.add_argument("--limit", type=int, help="keep at most this many tiles")
+    p.add_argument("--limit", type=int, help="keep at most this many tiles per event")
     return p.parse_args()
 
 
@@ -106,16 +121,17 @@ def scene_entry(key, item):
     }
 
 
-def main():
-    args = parse_args()
-    prefix = "events/%s/ard/" % args.event
+def event_tiles(event, args):
+    """The chosen tiles of one event: one acquisition per tile, after filtering."""
+    prefix = "events/%s/ard/" % event
     keys = [k for k in list_keys(prefix) if ITEM_KEY.search(k)]
     if not keys:
-        raise SystemExit("No ARD items under %s/%s" % (BUCKET, prefix))
+        print("%s: no ARD items under %s/%s" % (event, BUCKET, prefix), file=sys.stderr)
+        return []
     with ThreadPoolExecutor(16) as pool:
         entries = [scene_entry(k, item) for k, item in pool.map(fetch_item, keys)]
-    print("%d acquisitions over %d tiles in %s" % (
-        len(entries), len({e["quadkey"] for e in entries}), args.event), file=sys.stderr)
+    print("%s: %d acquisitions over %d tiles" % (
+        event, len(entries), len({e["quadkey"] for e in entries})), file=sys.stderr)
 
     entries = [e for e in entries
                if e["cloud"] <= args.max_cloud and e["data"] >= args.min_data]
@@ -128,21 +144,42 @@ def main():
     for e in sorted(entries, key=lambda e: (e["cloud"], -e["data"], e["off_nadir"])):
         best.setdefault(e["quadkey"], e)
     chosen = sorted(best.values(), key=lambda e: e["name"])[:args.limit]
-    if not chosen:
-        raise SystemExit("No tiles left after filtering")
-
     for e in chosen:
         print("  %-32s cloud %3.0f%%  data %3.0f%%" % (e["name"], e["cloud"], e["data"]),
               file=sys.stderr)
+    return chosen
+
+
+def main():
+    args = parse_args()
+    if args.event:
+        events = args.event
+    elif args.recent:
+        events = [e["name"] for e in get_recent_events(args.recent)]
+    else:
+        events = [e["name"] for e in get_arctic_events(args.arctic, args.min_lat)]
+    if not events:
+        raise SystemExit("No events found")
+    print("Events: %s" % ", ".join(events), file=sys.stderr)
+
+    # Two events can image the same tile on the same day; keep one scene per name.
+    chosen = {}
+    for event in events:
+        for e in event_tiles(event, args):
+            chosen.setdefault(e["name"], e)
+    chosen = list(chosen.values())
+    if not chosen:
+        raise SystemExit("No tiles left after filtering")
 
     overlay = {
         "scenes": [e["name"] for e in chosen],
         "maxar_open_samples": {e["name"]: e["sample"] for e in chosen},
     }
     header = ("# Generated by scripts/list_maxar_open_tiles.py from Maxar Open Data\n"
-              "# event %s (CC BY-NC 4.0): %d whole ~5 km tiles, one scene each.\n"
+              "# (CC BY-NC 4.0) event(s) %s:\n"
+              "# %d whole ~5 km tiles, one scene each.\n"
               "# Pass after the main config: --configfile <main>.yaml %s\n"
-              % (args.event, len(chosen), args.out))
+              % (", ".join(events), len(chosen), args.out))
     with open(args.out, "w") as f:
         f.write(header)
         yaml.safe_dump(overlay, f, sort_keys=False, width=200)

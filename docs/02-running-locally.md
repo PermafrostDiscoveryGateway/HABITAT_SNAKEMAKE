@@ -81,6 +81,26 @@ Both print a JSON list, `[]` when nothing matches:
 
 `bbox` is `[west, south, east, north]` in degrees, and `start`/`end` are the dates of the event's earliest and latest imagery (UTC). `arctic` takes `--min-lat` (default 60; the Arctic Circle, 66.56, currently matches no event) and `-n`. An event counts as Arctic if any part of it reaches that latitude, so it may also cover tiles further south. `name` is what `scripts/list_maxar_open_tiles.py --event` takes to turn an event into a config overlay of its tiles. From Python, `get_recent_events(n)` and `get_arctic_events(n, min_lat)` return the same list.
 
+### Running only the most recent events
+
+`scripts/list_maxar_open_tiles.py` turns events into a config overlay: one scene per tile, under `scenes` and `maxar_open_samples`. Since the overlay sets `scenes`, a run with it downloads and processes only those tiles, and leaves alone whatever else is in `scene_dir`. Name the events, or take the newest ones:
+
+```bash
+.venv-habitat/bin/python scripts/list_maxar_open_tiles.py --recent 3 --out config/tiles.recent.yaml
+.venv-habitat/bin/python scripts/list_maxar_open_tiles.py --arctic 2 --out config/tiles.arctic.yaml
+.venv-habitat/bin/python scripts/list_maxar_open_tiles.py --event NWT-Canada-Aug-23 Iceland-Volcano_Eruption-Dec-2023 --out config/tiles.mine.yaml
+```
+
+Then pass the overlay after the main config:
+
+```bash
+snakemake --configfile config/config.sample.yaml config/tiles.recent.yaml --cores 8
+```
+
+On Delta: `CONFIG="config/config.delta.yaml config/tiles.recent.yaml" ./run_delta.sh`.
+
+Events can be large (Cyclone-Ditwah-Sri-Lanka-Nov-2025 has 242 tiles), so for a test add `--limit N` to keep at most N tiles per event. `--max-cloud` and `--min-data` filter acquisitions as before. Listing a large event's tiles takes up to a minute. The overlay is a snapshot: rerun the script to pick up events published since. Tiles from 4-band GeoEye-1 imagery work as well as 8-band WorldView.
+
 ## Real scenes
 
 Edit `config/config.local.yaml`:
