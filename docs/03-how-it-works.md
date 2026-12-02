@@ -24,7 +24,8 @@ HABITAT_SNAKEMAKE/
 │   ├── habitat_runner.py       # runs HABITAT for one scene with our config
 │   ├── make_test_data.py       # synthetic inputs for the smoke test
 │   ├── fetch_maxar_open_sample.py  # sample scene from Maxar Open Data
-│   └── benchmark_table.py      # time, memory and GPU use of every step (sacct on Delta)
+│   ├── benchmark_table.py      # time, memory and GPU use of every step (sacct on Delta)
+│   └── rulegraph_docs.py       # pipeline diagrams in the docs (docs/diagrams/)
 ├── docs/                       # this site
 └── mkdocs.yml
 ```
